@@ -41,7 +41,11 @@ class NoiseModeTile : TileService() {
     private fun show(status: BudsStatus) {
         val tile = qsTile ?: return
         val on = status.mode == ANC_MODE || status.mode == TRANSPARENCY_MODE
-        tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.state = when {
+            status.choices.isEmpty() -> Tile.STATE_UNAVAILABLE
+            on -> Tile.STATE_ACTIVE
+            else -> Tile.STATE_INACTIVE
+        }
         // Some phones show only the label, so the mode goes there.
         tile.label = modeName(status.mode)
         tile.subtitle = status.line

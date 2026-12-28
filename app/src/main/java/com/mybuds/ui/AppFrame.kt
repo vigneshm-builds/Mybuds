@@ -35,6 +35,7 @@ fun <P : Any> AppFrame(
     openTab: (Tab) -> Unit,
     /** How many pages are under this one, so that Back always slides the other way. */
     depthOf: (P) -> Int = { if (tabOf(it) == null) 1 else 0 },
+    tabs: List<Tab> = Tab.entries,
     content: @Composable (P) -> Unit,
 ) {
     val places = rememberSaveableStateHolder()
@@ -58,7 +59,7 @@ fun <P : Any> AppFrame(
             if (its == null) content(shown) else places.SaveableStateProvider(its.name) { content(shown) }
         }
         AnimatedVisibility(bar, enter = expandVertically(tween(260, easing = Settle)), exit = shrinkVertically(tween(200))) {
-            TabBar(tab ?: Tab.BUDS, openTab)
+            TabBar(tab ?: Tab.BUDS, tabs, openTab)
         }
     }
 }

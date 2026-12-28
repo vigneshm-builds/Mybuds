@@ -1,8 +1,9 @@
 package com.mybuds.room
 
+import com.mybuds.PairedDevice
+import com.mybuds.BudsHub
 import android.Manifest
 import android.app.Notification
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
@@ -38,7 +39,11 @@ class RoomTest {
     private val audio = app.getSystemService(AudioManager::class.java)
     private val buds = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP).build()
 
-    @Before fun allow() = shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+    @Before fun allow() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        // What the taps did is kept for the chosen buds.
+        app.hub.select(PairedDevice("00:11:22:33:44:55", "Buds"))
+    }
 
     private fun pass(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
 
@@ -90,7 +95,7 @@ class RoomTest {
     @Test fun `settings are kept`() {
         val changed = RoomSettings(boost = 9, stopAfterMinutes = 120, useAnc = false, tapShortcut = true)
         room.update(changed)
-        assertEquals(changed, Room(app.getSharedPreferences("mybuds", Context.MODE_PRIVATE)).settings.value)
+        assertEquals(changed, BudsHub(app).room.settings.value)
     }
 
     @Test fun `the shortcut sets both buds and puts back what each did before`() {

@@ -1,5 +1,6 @@
 package com.mybuds.ui
 
+import com.mybuds.Support
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -50,35 +51,40 @@ import com.mybuds.R
 import com.mybuds.protocol.BassLevel
 import com.mybuds.protocol.CustomEq
 import com.mybuds.protocol.EqBand
-import com.mybuds.protocol.PRESETS
 import com.mybuds.protocol.SwitchId
 import kotlin.math.roundToInt
 
 private const val MAX_NAME = 16
-private val BANDS = listOf(62, 250, 1_000, 4_000, 8_000, 16_000)
+private val NEW_EQ = CustomEq(0, "", -6, 6, listOf(62, 250, 1_000, 4_000, 8_000, 16_000).map { EqBand(it, 0) })
 
 @Composable
-fun SoundScreen(buds: BudsState, actions: BudsActions, read: () -> Unit, back: (() -> Unit)? = null) {
+fun SoundScreen(buds: BudsState, actions: BudsActions, read: () -> Unit, back: (() -> Unit)? = null, support: Support = Support.NORD_BUDS_3) {
     val settings = buds.settings
+    val presets = support.presets
+    // Bands differ by model, so a new one is made like one these buds already have.
+    val pattern = settings.customEqs?.firstOrNull() ?: NEW_EQ.takeIf { support.nordBuds3 }
     var naming by rememberSaveable { mutableStateOf(false) }
     if (naming) {
         NameDialog("New equaliser", "", "Add", { naming = false }) { name ->
-            actions.addCustomEq(CustomEq(0, name, -6, 6, BANDS.map { EqBand(it, 0) }))
+            pattern?.let { eq -> actions.addCustomEq(eq.copy(id = 0, name = name, bands = eq.bands.map { it.copy(decibels = 0) })) }
         }
     }
 
-    BudsPage("Sound", buds, read, back) {
-        if (settings.preset != null) {
+    val own = settings.customEqs.orEmpty()
+    val hasEq = settings.preset != null && (presets.isNotEmpty() || own.isNotEmpty())
+    val empty = !hasEq && SwitchId.BASS_WAVE !in settings.switches && SwitchId.GAME_MODE !in settings.switches
+    BudsPage("Sound", buds, read, back, empty) {
+        if (hasEq && settings.preset != null) {
             item { SectionTitle("Equaliser", top = 0) }
-            item {
-                val ids = PRESETS.keys.toList()
+            if (presets.isNotEmpty()) item {
+                val ids = presets.keys.toList()
                 PillSelector(
-                    PRESETS.values.toList(), ids.indexOf(settings.preset),
+                    presets.values.toList(), ids.indexOf(settings.preset),
                     Modifier.padding(horizontal = Edge), MaterialTheme.colorScheme.surfaceContainer,
                 ) { actions.setPreset(ids[it]) }
             }
             if (settings.customEqs != null) {
-                item { Spacer(Modifier.height(12.dp)) }
+                if (presets.isNotEmpty()) item { Spacer(Modifier.height(12.dp)) }
                 item { CustomEqs(settings.customEqs, settings.preset, buds.changeFailed, actions) { naming = true } }
             }
         }

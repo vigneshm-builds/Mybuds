@@ -22,6 +22,7 @@ import com.mybuds.FakeBuds
 import com.mybuds.MybudsApp
 import com.mybuds.R
 import com.mybuds.ScreenState
+import com.mybuds.Support
 import com.mybuds.automation.AutomationService
 import com.mybuds.automation.RuleSettings
 import com.mybuds.automation.TimeLeft
@@ -226,6 +227,8 @@ class QuickTest {
         shoot("widget-transparency", status(TRANSPARENCY_MODE))
         shoot("widget-dark", status(ANC_MODE), dark = true)
         shoot("widget-transparency-dark", status(TRANSPARENCY_MODE), dark = true)
+        val other = ScreenState(support = Support(), buds = BudsState(Connection.SoundOnly), phoneBattery = 70, timeLeft = TimeLeft(290, true))
+        shoot("widget-other", BudsStatus.of(other, Switching(), true))
         shoot("widget-away", status(null, null, Connection.Idle))
         shoot("widget-one-bud", status(ANC_MODE, Battery(BatteryLevel(100, false), BatteryLevel(30, true), null)))
         shoot("widget-narrow-large-text", status(TRANSPARENCY_MODE), width = 230, height = 110, fontScale = 1.5f, small = true)

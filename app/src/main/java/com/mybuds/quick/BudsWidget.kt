@@ -87,7 +87,9 @@ class BudsWidget : AppWidgetProvider() {
                 setTextViewText(R.id.line, status.line)
                 bud(context, status, Side.LEFT, status.left, small, R.id.left_bud, R.id.left_level, R.id.left_charging)
                 bud(context, status, Side.RIGHT, status.right, small, R.id.right_bud, R.id.right_level, R.id.right_charging)
+                setViewVisibility(R.id.modes, if (status.choices.isEmpty()) View.GONE else View.VISIBLE)
                 for (button in BUTTONS) {
+                    setViewVisibility(button.id, if (button.mode in status.choices) View.VISIBLE else View.GONE)
                     val chosen = button.mode == status.mode
                     setInt(button.id, "setBackgroundResource", if (chosen) R.drawable.widget_chosen else R.drawable.widget_choice)
                     setColor(button.id, "setTextColor", if (chosen) R.color.widget_on_chosen else R.color.widget_ink)
@@ -112,6 +114,8 @@ class BudsWidget : AppWidgetProvider() {
             if (!small) setImageViewBitmap(picture, budPicture(side, height))
             setInt(picture, "setImageAlpha", if (status.connected) 255 else 110)
             val shown = level?.let { "${it.percent}%" } ?: "–"
+            // Without a level of its own there is one for the pair, in the line between them.
+            setViewVisibility(text, if (level == null && status.choices.isEmpty()) View.GONE else View.VISIBLE)
             setTextViewText(text, if (small) "${side.label.first()} $shown" else shown)
             setViewVisibility(charging, if (level?.charging == true) View.VISIBLE else View.GONE)
             setContentDescription(

@@ -24,6 +24,8 @@ data class LowestBud(val percent: Int, val left: Boolean, val right: Boolean) {
 class BatteryClock(
     /** How long one percent lasts. Null until a whole step has been seen. */
     msPerPercent: Double?,
+    /** The maker's hours for a full charge in a noise mode, to guess from until then. Null if not known for these buds. */
+    private val ratedHours: ((mode: Int?) -> Int)? = NORD_BUDS_3,
     private val save: (Double) -> Unit,
 ) {
     var msPerPercent = msPerPercent
@@ -64,10 +66,10 @@ class BatteryClock(
         msPerPercent = (msPerPercent?.let { it * (1 - NEW_WEIGHT) + measured * NEW_WEIGHT } ?: measured).also(save)
     }
 
-    /** What to show. Until these buds have been timed it goes by what OnePlus says for the noise mode in use. */
+    /** What to show. Until these buds have been timed it goes by what their maker says for the noise mode in use. */
     fun timeLeft(now: Long, mode: Int?): TimeLeft? {
         val timed = msPerPercent
-        return minutesLeft(now, timed ?: ratedFor(mode))?.let { TimeLeft(it, timed != null) }
+        return minutesLeft(now, timed ?: ratedHours?.let { it(mode) * 60 * MINUTE_MS / 100 })?.let { TimeLeft(it, timed != null) }
     }
 
     fun minutesLeft(now: Long, rate: Double? = msPerPercent): Int? {
@@ -89,13 +91,14 @@ class BatteryClock(
         private const val NEW_WEIGHT = 0.3
 
         /** OnePlus's figures for the Nord Buds 3: 12 hours, or 8 with ANC. It gives none for transparency, which also keeps the microphones on. */
-        private fun ratedFor(mode: Int?) = (if (mode == OFF_MODE) 12 else 8) * 60 * MINUTE_MS / 100
-        /** A full charge lasting between 1 and 25 hours. Anything else is a bad reading. */
-        private val POSSIBLE = 36_000.0..900_000.0
+        val NORD_BUDS_3: (Int?) -> Int = { mode -> if (mode == OFF_MODE) 12 else 8 }
+        /** A full charge lasting between 1 and 100 hours, as large headphones can. Anything else is a bad reading. */
+        private val POSSIBLE = 36_000.0..3_600_000.0
 
         /** Leaves out buds that are charging, and those at 0, which is what they send for a part they can't reach. */
         fun lowest(battery: Battery?): LowestBud? {
             fun counted(bud: BatteryLevel?) = bud?.takeIf { !it.charging && it.percent > 0 }?.percent
+            counted(battery?.whole)?.let { return LowestBud(it, left = true, right = true) }
             val left = counted(battery?.left)
             val right = counted(battery?.right)
             return LowestBud(listOfNotNull(left, right).minOrNull() ?: return null, left != null, right != null)

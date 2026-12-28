@@ -1,5 +1,8 @@
 package com.mybuds
 
+import com.mybuds.ui.ModesScreen
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.size
@@ -97,8 +100,9 @@ abstract class ScreenshotTest {
 
     protected val on = RuleSettings(switchOnPause = true, duringCalls = true, lowBatteryPercent = 20)
 
-    protected fun shoot(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
+    protected fun shoot(name: String, dark: Boolean = false, first: () -> Unit = {}, content: @Composable () -> Unit) {
         compose.setContent { MybudsTheme(dark, content) }
+        first()
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         val file = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }
         file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -254,4 +258,42 @@ class DiagnosticsScreenshotTest : ScreenshotTest() {
     @Test fun readyDark() = shoot("ready-dark", dark = true) { TestScreen(ready, TestScreenActions()) }
 
     @Test @Config(fontScale = 1.5f) fun readyLargeText() = shoot("ready-large-text") { TestScreen(ready, TestScreenActions()) }
+}
+
+/** Buds other than the Nord Buds 3. */
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-xhdpi")
+class OtherBudsScreenshotTest : ScreenshotTest() {
+    private val sony = PairedDevice("2", "WF-1000XM5", DeviceKind.SOUND)
+    private val realme = PairedDevice("3", "realme Buds Air 6", DeviceKind.CONTROLLED)
+    private val other = Support()
+    private val soundOnly = ScreenState(
+        devices = listOf(sony), selected = sony, support = other, buds = BudsState(Connection.SoundOnly), phoneBattery = 70, timeLeft = TimeLeft(290, true),
+    )
+    private val unlearned = ready.copy(selected = realme, support = Support(controls = true), buds = ready.buds.copy(reportedMode = OTHER_MODE or 1))
+    private val few = listOf(Tab.BUDS, Tab.AUTOMATIONS)
+
+    @Composable private fun Home(state: ScreenState, starting: Boolean = false) =
+        AppFrame(Tab.BUDS, { it }, true, {}, tabs = if (state.support.controls) Tab.entries else few) { HomeScreen(state, HomeActions(), starting) }
+
+    @Test fun homeSoundOnly() = shoot("other-home") { Home(soundOnly) }
+    @Test fun homeSoundOnlyStarting() = shoot("other-home-starting", dark = true) { Home(soundOnly.copy(phoneBattery = null, timeLeft = null), starting = true) }
+    @Test @Config(fontScale = 1.5f, qualifiers = "w360dp-h1000dp-xhdpi") fun homeSoundOnlyLargeText() = shoot("other-home-large-text", dark = true) { Home(soundOnly) }
+    @Test fun homeUnlearned() = shoot("other-home-set-up") { Home(unlearned) }
+    @Test fun automationsSoundOnly() = shoot("other-automations") {
+        AppFrame(Tab.AUTOMATIONS, { it }, true, {}, tabs = few) { AutomationsScreen(RuleSettings(safeVolume = true), null, true, true, AutomationActions(), other) }
+    }
+    @Test fun automationsUnlearned() = shoot("other-automations-set-up") { AutomationsScreen(RuleSettings(), null, true, true, AutomationActions(), unlearned.support) }
+    @Test fun settingsSoundOnly() = shoot("other-settings") { SettingsScreen(sony.name, true, SettingsActions(), other) }
+    @Test fun roomSoundOnly() = shoot("other-room") { RoomScreen(soundOnly.buds, RoomSettings(), RoomState(), false, RoomActions(), other) }
+    @Test fun picker() = shoot("other-picker") {
+        Home(ScreenState(devices = listOf(realme, sony, PairedDevice("4", "Laptop")), support = other))
+    }
+    @Test fun learningStart() = shoot("other-learn-start") { ModesScreen(unlearned.buds, { true }, {}, {}) }
+    @Test fun learningAsks() = shoot("other-learn-asks", first = {
+        compose.onNodeWithText("Start").performClick()
+        compose.waitForIdle()
+    }) { ModesScreen(unlearned.buds, { true }, {}, {}) }
+    @Test fun soundWithoutPresets() = shoot("other-sound") {
+        SoundScreen(unlearned.buds.copy(settings = BudsSettings(switches = mapOf(6 to false))), BudsActions(), {}, support = unlearned.support)
+    }
 }

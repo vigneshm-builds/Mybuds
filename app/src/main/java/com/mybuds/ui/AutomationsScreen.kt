@@ -1,5 +1,7 @@
 package com.mybuds.ui
 
+import com.mybuds.protocol.TRANSPARENCY_MODE
+import com.mybuds.Support
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -47,16 +49,21 @@ class AutomationActions(
     val updateRule: (RuleSettings) -> Unit = {},
     val openPause: () -> Unit = {},
     val openAppSounds: () -> Unit = {},
+    val openModes: () -> Unit = {},
     val openAppSettings: () -> Unit = {},
     val openNotificationSettings: () -> Unit = {},
 )
 
 /** What Mybuds does by itself, in the order it happens: put the buds in, listen, take them out. */
 @Composable
-fun AutomationsScreen(rule: RuleSettings, minutesLeft: Int?, unrestricted: Boolean, notificationsOn: Boolean, actions: AutomationActions) {
+fun AutomationsScreen(
+    rule: RuleSettings, minutesLeft: Int?, unrestricted: Boolean, notificationsOn: Boolean, actions: AutomationActions,
+    support: Support = Support.NORD_BUDS_3,
+) {
+    val transparency = support.has(TRANSPARENCY_MODE)
     var choosingStart by rememberSaveable { mutableStateOf(false) }
     if (choosingStart) {
-        ChoiceSheet("Start in", START_MODES, rule.modeOnConnect, { choosingStart = false }) {
+        ChoiceSheet("Start in", START_MODES.filter { it.first == null || support.has(it.first!!) }, rule.modeOnConnect, { choosingStart = false }) {
             actions.updateRule(rule.copy(modeOnConnect = it))
         }
     }
@@ -68,20 +75,23 @@ fun AutomationsScreen(rule: RuleSettings, minutesLeft: Int?, unrestricted: Boole
         item { SectionTitle("When your buds connect", top = 20) }
         item {
             Group {
-                LinkRow("Noise mode", START_MODES.first { it.first == rule.modeOnConnect }.second, R.drawable.ic_connect) { choosingStart = true }
+                if (support.modes.known.isNotEmpty()) LinkRow("Noise mode", START_MODES.first { it.first == rule.modeOnConnect }.second, R.drawable.ic_connect) { choosingStart = true }
                 SafeVolume(rule, actions)
             }
         }
-        item { SectionTitle("While you listen") }
-        item {
+        if (support.controls) item { SectionTitle("While you listen") }
+        if (support.controls) item {
             Group {
-                SwitchLinkRow(
+                if (!support.modesLearned) {
+                    LinkRow("Set up noise modes", "Then Mybuds can let you hear around you when you pause or take a call", R.drawable.ic_mode_transparency, onClick = actions.openModes)
+                }
+                if (transparency) SwitchLinkRow(
                     "When media pauses",
                     if (rule.switchOnPause) "Transparency after ${rule.pauseDelayMs / 1000} s" + (if (rule.restoreOnResume) ", then back" else "")
                     else "Switch to transparency",
                     rule.switchOnPause, R.drawable.ic_pause, actions.openPause,
                 ) { actions.updateRule(rule.copy(switchOnPause = it)) }
-                SwitchRow("When you're in a call", "Transparency so you hear yourself, then back", rule.duringCalls, R.drawable.ic_call) {
+                if (transparency) SwitchRow("When you're in a call", "Transparency so you hear yourself, then back", rule.duringCalls, R.drawable.ic_call) {
                     actions.updateRule(rule.copy(duringCalls = it))
                 }
                 val count = rule.appSounds.size
@@ -97,7 +107,7 @@ fun AutomationsScreen(rule: RuleSettings, minutesLeft: Int?, unrestricted: Boole
             }
         }
         item { SectionTitle("When the battery runs low") }
-        item { LowBatteryGroup(rule, minutesLeft, notificationsOn, actions) }
+        item { LowBatteryGroup(rule, minutesLeft, notificationsOn, support.controls, actions) }
         item { SectionTitle("When your buds disconnect") }
         item {
             Group {
@@ -212,9 +222,9 @@ private fun SafeVolume(rule: RuleSettings, actions: AutomationActions) {
 }
 
 @Composable
-private fun LowBatteryGroup(rule: RuleSettings, minutesLeft: Int?, notificationsOn: Boolean, actions: AutomationActions) {
+private fun LowBatteryGroup(rule: RuleSettings, minutesLeft: Int?, notificationsOn: Boolean, eachBud: Boolean, actions: AutomationActions) {
     Group {
-        RowBody("Warn me at", "A notification when either bud drops this low", icon = R.drawable.ic_battery)
+        RowBody("Warn me at", if (eachBud) "A notification when either bud drops this low" else "Works if your buds tell your phone their battery level", icon = R.drawable.ic_battery)
         PillSelector(
             BATTERY_LEVELS.map { if (it == 0) "Off" else "$it%" },
             BATTERY_LEVELS.indexOf(rule.lowBatteryPercent),

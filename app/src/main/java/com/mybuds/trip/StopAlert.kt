@@ -51,7 +51,7 @@ class StopAlert(private val context: Context) {
 
     /** Never waited for by the voice, because the buds can take long to answer or not answer at all. */
     suspend fun openUpBuds() {
-        if (!hub.budsOnPhone) return
+        if (!hub.budsOnPhone || !hub.support.has(TRANSPARENCY_MODE)) return
         // Lets the pause automation go first, so it remembers the mode to go back to.
         if (hub.rule.value.switchOnPause) delay(hub.rule.value.pauseDelayMs + PAUSE_RULE_MS)
         val connected = hub.buds.value.connection is Connection.Ready

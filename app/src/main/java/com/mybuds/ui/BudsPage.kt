@@ -1,5 +1,10 @@
 package com.mybuds.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -30,10 +35,25 @@ class BudsActions(
     val stopFinding: () -> Unit = {},
 )
 
+/** Longer than the buds take to answer everything a page asks. */
+private const val ANSWER_MS = 6_000L
+
 /** A page of settings kept on the buds. Reads them when it opens, and again after a reconnection. */
 @Composable
-internal fun BudsPage(title: String, buds: BudsState, read: () -> Unit, back: (() -> Unit)?, content: LazyListScope.() -> Unit) {
+internal fun BudsPage(
+    title: String, buds: BudsState, read: () -> Unit, back: (() -> Unit)?,
+    /** True while the buds have told nothing to show here. Some models have none of it. */
+    empty: Boolean = false,
+    content: LazyListScope.() -> Unit,
+) {
     val ready = buds.connection is Connection.Ready
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(ready, empty) {
+        waited = false
+        if (!ready || !empty) return@LaunchedEffect
+        delay(ANSWER_MS)
+        waited = true
+    }
     LaunchedEffect(ready) { if (ready) read() }
     Page(title, back) {
         if (!ready) {
@@ -49,6 +69,7 @@ internal fun BudsPage(title: String, buds: BudsState, read: () -> Unit, back: ((
                 )
             }
         }
+        if (empty && waited) item { Note("These buds don't offer this to Mybuds.") }
         content()
     }
 }

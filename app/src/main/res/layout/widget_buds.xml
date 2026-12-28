@@ -105,6 +105,7 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/modes"
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:layout_marginTop="8dp"

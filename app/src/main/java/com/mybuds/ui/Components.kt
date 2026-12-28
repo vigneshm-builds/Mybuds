@@ -78,9 +78,9 @@ enum class Tab(val label: String, @DrawableRes val icon: Int) {
 }
 
 @Composable
-fun TabBar(current: Tab, open: (Tab) -> Unit) {
+fun TabBar(current: Tab, tabs: List<Tab> = Tab.entries, open: (Tab) -> Unit) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Tab.entries.forEach { tab ->
+        tabs.forEach { tab ->
             NavigationBarItem(
                 selected = tab == current,
                 onClick = { open(tab) },

@@ -31,8 +31,8 @@ import com.mybuds.protocol.SwitchId
 @Composable
 fun DualConnectionScreen(buds: BudsState, actions: BudsActions, read: () -> Unit, back: () -> Unit) {
     val settings = buds.settings
-    BudsPage("Dual connection", buds, read, back) {
-        val on = settings.switches[SwitchId.DUAL_CONNECTION]
+    val on = settings.switches[SwitchId.DUAL_CONNECTION]
+    BudsPage("Dual connection", buds, read, back, empty = on == null && settings.linkedDevices.isNullOrEmpty()) {
         if (on != null) {
             item {
                 Group {

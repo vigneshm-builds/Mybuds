@@ -17,6 +17,8 @@ data class BudsStatus(
     val left: BatteryLevel?,
     val right: BatteryLevel?,
     val line: String,
+    /** The noise modes these buds can be put in. */
+    val choices: List<Int> = NOISE_MODES.map { it.first },
 ) {
     companion object {
         fun of(hub: BudsHub) = of(hub.state.value, hub.quickMode.state.value, hub.budsOnPhone)
@@ -25,8 +27,9 @@ data class BudsStatus(
             val connection = state.buds.connection
             val ready = connection is Connection.Ready
             val time = state.timeLeft
+            val whole = state.battery?.whole?.let { "${it.percent}%" }
             return BudsStatus(
-                connected = ready,
+                connected = ready || connection is Connection.SoundOnly,
                 mode = state.buds.reportedMode.takeIf { ready },
                 left = state.battery?.left.takeIf { ready },
                 right = state.battery?.right.takeIf { ready },
@@ -36,9 +39,12 @@ data class BudsStatus(
                     switching.problem != null -> switching.problem
                     ready && time != null -> timeLeftText(time.minutes).replaceFirstChar(Char::uppercase)
                     ready -> "Connected"
-                    budsOnPhone -> "Tap a mode to connect"
+                    connection is Connection.SoundOnly ->
+                        listOfNotNull(whole ?: "Connected", time?.let { timeLeftText(it.minutes) }).joinToString(", ")
+                    budsOnPhone && state.support.modes.known.isNotEmpty() -> "Tap a mode to connect"
                     else -> "Not connected"
                 },
+                choices = state.support.modes.known,
             )
         }
     }

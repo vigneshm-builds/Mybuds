@@ -20,6 +20,7 @@ Mybuds shows the user's own pair of buds, and the sound around them.
   One with more than one setting of its own gets a page, opened from its row. The row's switch still works on its own.
 - Settings: what is set up once and left alone.
 - Sound and Touch: settings kept on the buds.
+- Show only what the chosen buds can do. Leave the rest out, and say why once, on the Buds tab.
 
 ## Colour
 - Deep blue ink `#1B4B66` for actions and what is chosen. Cool neutrals for everything else.

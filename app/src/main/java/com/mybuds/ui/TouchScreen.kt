@@ -1,5 +1,7 @@
 package com.mybuds.ui
 
+import com.mybuds.NoiseModes
+import com.mybuds.Support
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +80,9 @@ private val SHAPES = mapOf(
 )
 
 @Composable
-fun TouchScreen(buds: BudsState, side: Side, showSide: (Side) -> Unit, actions: BudsActions, read: () -> Unit, back: (() -> Unit)? = null, room: RoomSettings = RoomSettings(), setRoomTap: (Boolean) -> Unit = {}) {
+fun TouchScreen(buds: BudsState, side: Side, showSide: (Side) -> Unit, actions: BudsActions, read: () -> Unit, back: (() -> Unit)? = null, room: RoomSettings = RoomSettings(), setRoomTap: (Boolean) -> Unit = {}, modes: NoiseModes = Support.NORD_BUDS_3.modes) {
+    // Each with the number these buds use for it.
+    val holds = NOISE_MODES.mapNotNull { (mode, name) -> modes.raw(mode)?.let { it to name } }
     var changing by rememberSaveable { mutableStateOf<Int?>(null) }
     var changingHold by rememberSaveable { mutableStateOf(false) }
     val settings = buds.settings
@@ -94,10 +98,12 @@ fun TouchScreen(buds: BudsState, side: Side, showSide: (Side) -> Unit, actions: 
         ) { actions.setTouch(control.copy(action = it)) }
     }
     if (changingHold && settings.holdModes != null) {
-        HoldDialog(settings.holdModes, { changingHold = false }, actions.setHoldModes)
+        HoldDialog(settings.holdModes, holds, { changingHold = false }, actions.setHoldModes)
     }
 
-    BudsPage("Touch", buds, read, back) {
+    val photos = settings.switches[SwitchId.TAP_FOR_PHOTO]
+    val hold = settings.holdModes.takeIf { holds.size >= 2 }
+    BudsPage("Touch", buds, read, back, empty = settings.touch == null && hold == null && photos == null) {
         if (settings.touch != null) {
             item { SideStage(side, showSide) }
             item { Spacer(Modifier.height(12.dp)) }
@@ -118,14 +124,13 @@ fun TouchScreen(buds: BudsState, side: Side, showSide: (Side) -> Unit, actions: 
             item { SectionTitle("Shortcut") }
             item { Group { TapShortcutRow(buds, room, setRoomTap) } }
         }
-        val photos = settings.switches[SwitchId.TAP_FOR_PHOTO]
-        if (settings.holdModes != null || photos != null) {
+        if (hold != null || photos != null) {
             item { SectionTitle("Both buds") }
             item {
                 Group {
-                    if (settings.holdModes != null) {
-                        val modes = NOISE_MODES.filter { settings.holdModes and it.first != 0 }.joinToString { it.second }
-                        LinkRow("Touch and hold", "Goes through $modes", R.drawable.ic_touch) { changingHold = true }
+                    if (hold != null) {
+                        val names = holds.filter { hold and it.first != 0 }.joinToString { it.second }
+                        LinkRow("Touch and hold", "Goes through $names", R.drawable.ic_touch) { changingHold = true }
                     }
                     if (photos != null) {
                         SwitchRow("Take photos with a double tap", "Works while the camera is open", photos, R.drawable.ic_camera) {
@@ -176,7 +181,7 @@ internal fun GestureChoices(side: Side, gesture: Int, current: Int) {
 }
 
 @Composable
-private fun HoldDialog(modes: Int, close: () -> Unit, onSave: (Int) -> Unit) {
+private fun HoldDialog(modes: Int, choices: List<Pair<Int, String>>, close: () -> Unit, onSave: (Int) -> Unit) {
     var picked by rememberSaveable { mutableIntStateOf(modes) }
     AlertDialog(
         onDismissRequest = close,
@@ -184,7 +189,7 @@ private fun HoldDialog(modes: Int, close: () -> Unit, onSave: (Int) -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Supporting("Pick at least two modes to switch between.")
-                NOISE_MODES.forEach { (mode, name) ->
+                choices.forEach { (mode, name) ->
                     Row(
                         Modifier
                             .fillMaxWidth()

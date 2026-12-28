@@ -1,5 +1,6 @@
 package com.mybuds.ui
 
+import com.mybuds.DeviceKind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +80,7 @@ fun TestScreen(state: ScreenState, actions: TestScreenActions) {
         } else {
             item { Status(state) }
             if (connection is Connection.Ready) {
-                modeTest(state, actions)
+                if (state.support.modes.known.isNotEmpty()) modeTest(state, actions)
                 item { FeatureCheck(actions.checkFeatures) }
             }
             if (state.log.isNotEmpty()) log(state.log)
@@ -105,7 +106,11 @@ internal fun LazyListScope.devicePicker(state: ScreenState, actions: TestScreenA
     item {
         Group {
             state.devices.forEach { device ->
-                RowBody(device.name, null, Modifier.clickable(role = Role.Button) { actions.select(device) })
+                RowBody(device.name, when (device.kind) {
+                    DeviceKind.CONTROLLED -> "Noise modes, sound and automations"
+                    DeviceKind.SOUND -> "Battery, volume and other automations"
+                    DeviceKind.OTHER -> null
+                }, Modifier.clickable(role = Role.Button) { actions.select(device) })
             }
         }
     }
@@ -118,9 +123,10 @@ private fun Status(state: ScreenState) {
         Text(
             when (connection) {
                 Connection.Idle ->
-                    "Not connected. Close HeyMelody and any earbud settings page first, because they can block this app."
+                    "Not connected. Close HeyMelody, realme Link and any earbud settings page first, because they can block this app."
                 is Connection.Trying -> "Trying ${connection.label}. This can take up to a minute."
                 is Connection.Ready -> "Connected. The buds are answering."
+                Connection.SoundOnly -> "Connected for sound. Mybuds sends no commands to buds of this make."
                 is Connection.Failed -> when (connection.why) {
                     Failure.REFUSED ->
                         "Couldn't connect. Check that the buds are out of the case and playing sound from this phone, then try again."
@@ -135,7 +141,7 @@ private fun Status(state: ScreenState) {
             else MaterialTheme.colorScheme.onSurface,
         )
         if (connection is Connection.Trying) LinearProgressIndicator(Modifier.fillMaxWidth())
-        state.battery?.let { BatteryRow(it) }
+        state.battery?.let { battery -> battery.whole?.let { BatteryPart("Buds", it, Modifier) } ?: BatteryRow(battery) }
     }
 }
 
@@ -170,13 +176,13 @@ private fun LazyListScope.modeTest(state: ScreenState, actions: TestScreenAction
         )
     }
     item {
-        Group { MODES.forEach { (code, name) -> ModeCodeRow(code, name, state, actions) } }
+        Group { MODES.filter { state.support.has(it.first) }.forEach { (code, name) -> ModeCodeRow(code, name, state, actions) } }
     }
     item {
         val mode = state.buds.reportedMode
         Text(
             "Then press and hold a bud to change modes yourself. " +
-                if (mode == null) "The buds haven't reported a mode yet." else "The buds now report code ${code(mode)}.",
+                if (mode == null) "The buds haven't reported a mode yet." else "The buds now report code ${code(state.support.modes.raw(mode) ?: mode)}.",
             Modifier.padding(horizontal = Edge + 8.dp, vertical = 16.dp),
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -203,7 +209,7 @@ private fun ModeCodeRow(code: Int, name: String, state: ScreenState, actions: Te
     Column(Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("$name, code ${code(code)}", style = MaterialTheme.typography.titleMedium)
+                Text("$name, code ${code(state.support.modes.raw(code) ?: code)}", style = MaterialTheme.typography.titleMedium)
                 val note = when {
                     state.buds.refusedMode == code -> "The buds didn't accept this code"
                     state.buds.reportedMode == code -> "Active, confirmed by the buds"
@@ -264,6 +270,7 @@ private fun BottomActions(state: ScreenState, actions: TestScreenActions) {
                 Connection.Idle -> Button(actions.connect, wide) { Text("Connect") }
                 is Connection.Trying -> OutlinedButton(actions.disconnect, wide) { Text("Cancel") }
                 is Connection.Ready -> OutlinedButton(actions.disconnect, wide) { Text("Disconnect") }
+                Connection.SoundOnly -> {}
                 is Connection.Failed -> Button(actions.connect, wide) { Text("Try again") }
             }
         }

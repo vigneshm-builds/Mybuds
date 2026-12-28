@@ -1,7 +1,22 @@
 # Mybuds
 
-A personal Android app that makes OnePlus Nord Buds 3 react to what the phone is doing,
-starting with switching to transparency when audio or video pauses.
+An Android app that makes Bluetooth earbuds react to what the phone is doing, starting with switching to
+transparency when audio or video pauses. Made for and tried on the OnePlus Nord Buds 3.
+
+## Which buds
+
+| Buds | What works | How sure |
+|---|---|---|
+| OnePlus Nord Buds 3 | Everything below | Tried on a real pair |
+| Other OnePlus, Oppo and realme buds | What each model answers to. Noise modes after a short listening setup | Tested only with simulated buds |
+| Any other Bluetooth buds or headphones | Safe starting volume, speaker guard, low battery warning and time left if the phone knows their battery, Room Listener, stop alerts | Tested only with simulated buds |
+
+Not every feature can work on every pair. Noise modes, equalisers and touch controls are changed with private commands,
+and each maker has its own. Mybuds sends commands only to buds that offer the OnePlus, Oppo and realme control service or
+carry one of those names, and never to any others. Within that family the noise mode codes still differ by model, so
+Mybuds sends no mode until someone has listened to what each code does. Each pair keeps its own settings.
+
+Not tried: LE Audio buds, which may show Android a different address and then look as if they were away.
 
 ## Status
 
@@ -19,7 +34,7 @@ Automations:
 - **Speaker guard:** turns media on the phone's speaker to zero when the buds disconnect
 - **Sound for each app:** its own equaliser when an app starts playing
 - **Low battery warning:** at 10, 20 or 30%, or when about 30 minutes are left
-- **Time left:** always on the Buds tab. It starts from OnePlus's figures, then learns from how fast your own buds drain
+- **Time left:** always on the Buds tab. For the Nord Buds 3 it starts from OnePlus's figures. It learns from how fast your own buds drain
 - **Wake me at my stop:** follows a trip to a saved bus or train stop, and speaks, vibrates and switches to transparency at the distance you set
 - **Room Listener:** plays what the phone's microphone hears into the buds, also with the screen off. Three taps on a bud can start and stop it
 - **Home screen widget:** the battery of each bud, the time left, and buttons for ANC, off and transparency
@@ -62,6 +77,7 @@ Mybuds and HeyMelody can't both be connected to the buds' controls at once.
 - A mode you pick yourself is left alone.
 - The mode to go back to is saved, so putting the buds away while paused doesn't lose it.
 - A background service holds the connection. It starts when the buds connect and stops when they go away.
+- For buds it can't ask, Mybuds shows the battery level Android has. There is no official way for an app to read it, so some phones may refuse.
 - Mybuds never calls the buds before the phone plays through them. Called earlier, they can end up connected without sound.
 
 ## Build

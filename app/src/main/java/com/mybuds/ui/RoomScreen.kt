@@ -1,5 +1,7 @@
 package com.mybuds.ui
 
+import com.mybuds.protocol.ANC_MODE
+import com.mybuds.Support
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,7 +47,7 @@ class RoomActions(
 
 /** Hears the room through the phone's microphone. */
 @Composable
-fun RoomScreen(buds: BudsState, settings: RoomSettings, state: RoomState, micRefused: Boolean, actions: RoomActions) {
+fun RoomScreen(buds: BudsState, settings: RoomSettings, state: RoomState, micRefused: Boolean, actions: RoomActions, support: Support = Support.NORD_BUDS_3) {
     val ready = buds.connection is Connection.Ready
     LaunchedEffect(ready) { if (ready && buds.settings.touch == null) actions.readTouch() }
     Page("Room Listener", actions.back) {
@@ -59,8 +61,10 @@ fun RoomScreen(buds: BudsState, settings: RoomSettings, state: RoomState, micRef
         }
         item { ListenCard(state, settings, actions) }
         item { Spacer(Modifier.height(12.dp)) }
-        item { Group { TapShortcutRow(buds, settings, actions.setTapShortcut, actions.tryShortcut) } }
-        item { Spacer(Modifier.height(12.dp)) }
+        if (support.controls) {
+            item { Group { TapShortcutRow(buds, settings, actions.setTapShortcut, actions.tryShortcut) } }
+            item { Spacer(Modifier.height(12.dp)) }
+        }
         item {
             Group {
                 Boost(settings, enabled = !state.listening) { actions.update(settings.copy(boost = it)) }
@@ -69,7 +73,7 @@ fun RoomScreen(buds: BudsState, settings: RoomSettings, state: RoomState, micRef
                         actions.update(settings.copy(stopAfterMinutes = STOP_AFTER[it]))
                     }
                 }
-                SwitchRow("Use noise cancelling", "So you hear voices from your phone, and less of the room around you", settings.useAnc) {
+                if (support.has(ANC_MODE)) SwitchRow("Use noise cancelling", "So you hear voices from your phone, and less of the room around you", settings.useAnc) {
                     actions.update(settings.copy(useAnc = it))
                 }
             }

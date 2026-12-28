@@ -38,6 +38,8 @@ sealed interface Connection {
     data object Idle : Connection
     data class Trying(val label: String) : Connection
     data class Ready(val label: String) : Connection
+    /** They play sound, but aren't buds Mybuds can send commands to. */
+    data object SoundOnly : Connection
     data class Failed(val why: Failure) : Connection
 }
 
@@ -82,6 +84,14 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
     private val asking = Mutex()
     private var findTimeout: Job? = null
 
+    /** The mode codes of the chosen buds. */
+    var modes = Support.NORD_BUDS_3.modes
+        set(value) {
+            val old = field
+            field = value
+            _state.update { it.copy(reportedMode = it.reportedMode?.let(old::raw)?.let(value::mode)) }
+        }
+
     /** Kept when the connection drops, so the sound can be stopped once it is back. */
     private var mayBeSounding = false
 
@@ -122,6 +132,13 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
         }
     }
 
+    /** Nothing is sent to these buds. */
+    fun soundOnly() {
+        if (_state.value.connection is Connection.SoundOnly) return
+        disconnect()
+        _state.value = BudsState(Connection.SoundOnly)
+    }
+
     fun disconnect() {
         connecting?.cancel()
         connecting = null
@@ -135,7 +152,7 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
     suspend fun readMode(): Int? {
         if (_state.value.connection !is Connection.Ready) return null
         return try {
-            modeChanges.withLock { ask(requests.readMode())?.let(Replies::mode) }
+            modeChanges.withLock { ask(requests.readMode())?.let(Replies::mode)?.let(modes::mode) }
         } catch (e: IOException) {
             log("Send failed: ${e.message}")
             null
@@ -154,8 +171,13 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
     }
 
     private suspend fun changeMode(code: Int): Boolean {
+        val raw = modes.raw(code)
+        if (raw == null) {
+            log("That noise mode isn't known for these buds, so nothing was sent")
+            return false
+        }
         _state.update { it.copy(refusedMode = null) }
-        val accepted = ask(requests.setMode(code))?.let(Replies::modeAccepted)
+        val accepted = ask(requests.setMode(raw))?.let(Replies::modeAccepted)
         if (accepted != true) {
             log(if (accepted == false) "Mode code refused" else "No reply to the mode change")
             _state.update { it.copy(refusedMode = code) }
@@ -183,7 +205,7 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
     }
 
     /** For opening a page, so an old problem doesn't follow the user around. */
-    fun forgetFailure() = _state.update { it.copy(changeFailed = false) }
+    fun forgetFailure() = _state.update { it.copy(changeFailed = false, refusedMode = null) }
 
     fun readSound() = whenReady {
         ask(requests.switches(SwitchId.USED))
@@ -215,6 +237,7 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
         val custom = settings.customEqs?.find { it.id == id }
         when {
             custom != null -> useCustomEq(custom)
+            // The built-in ones of other models have no names here, so they are never chosen.
             id in PRESETS -> setPreset(id)
             else -> log("Equaliser %02X is no longer on the buds".format(id))
         }
@@ -356,7 +379,7 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
         log(if (Replies.isPrivate(frame)) "< $name: paired devices, not logged" else "< ${frame.encode().toHex()}  $name")
         Replies.battery(frame)?.let { battery -> _state.update { it.copy(battery = battery) } }
         Replies.inEar(frame)?.let { inEar -> _state.update { it.copy(inEar = inEar) } }
-        Replies.mode(frame)?.let { mode -> _state.update { it.copy(reportedMode = mode) } }
+        Replies.mode(frame)?.let { raw -> _state.update { it.copy(reportedMode = modes.mode(raw)) } }
         _state.update { it.copy(settings = it.settings.with(frame)) }
         replies.tryEmit(frame)
         // Never answer an announcement with a question: the buds announce the mode whenever it

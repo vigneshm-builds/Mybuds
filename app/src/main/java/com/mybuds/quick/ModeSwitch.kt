@@ -5,8 +5,6 @@ import com.mybuds.BudsHub
 import com.mybuds.Connection
 import com.mybuds.automation.AutomationService
 import com.mybuds.protocol.ANC_MODE
-import com.mybuds.protocol.OFF_MODE
-import com.mybuds.protocol.TRANSPARENCY_MODE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,7 +31,7 @@ class ModeSwitch(private val app: Context, private val hub: BudsHub, private val
         job?.cancel()
         _state.value = Switching(to = code)
         return scope.launch {
-            val problem = reach() ?: if (hub.setMode(code)) null else "The buds didn't change mode"
+            val problem = missing(code) ?: reach() ?: if (hub.setMode(code)) null else "The buds didn't change mode"
             _state.value = Switching(problem = problem)
             problem?.let {
                 hub.log("Quick switch: $it")
@@ -43,10 +41,18 @@ class ModeSwitch(private val app: Context, private val hub: BudsHub, private val
     }
 
     /** The mode after this one. Counts from the one still on its way, so quick taps don't repeat it. */
-    fun next(): Int = when (_state.value.to ?: hub.buds.value.reportedMode) {
-        ANC_MODE -> OFF_MODE
-        OFF_MODE -> TRANSPARENCY_MODE
-        else -> ANC_MODE
+    fun next(): Int {
+        val modes = hub.support.modes.known.ifEmpty { return ANC_MODE }
+        return modes[(modes.indexOf(_state.value.to ?: hub.buds.value.reportedMode) + 1) % modes.size]
+    }
+
+    private fun missing(code: Int): String? {
+        val support = hub.support
+        return when {
+            hub.address.value == null || support.has(code) -> null
+            support.controls && !support.modesLearned -> "Open Mybuds to set up noise modes"
+            else -> "Your buds can't do that"
+        }
     }
 
     /** Null once the buds are answering, or what is in the way. */

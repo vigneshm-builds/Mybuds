@@ -8,6 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.mybuds.MainActivity
 import com.mybuds.hub
+import com.mybuds.protocol.TRANSPARENCY_MODE
 
 /** Turns pause to transparency on and off from quick settings. */
 class PauseTile : TileService() {
@@ -16,11 +17,12 @@ class PauseTile : TileService() {
     override fun onClick() {
         val hub = hub
         val turnOn = !hub.rule.value.switchOnPause
-        if (turnOn && (!AutomationService.hasPermission(this) || hub.savedAddress == null)) {
+        val possible = hub.support.has(TRANSPARENCY_MODE)
+        if (turnOn && (!AutomationService.hasPermission(this) || !possible)) {
             openApp()
             return
         }
-        hub.updateRule(hub.rule.value.copy(switchOnPause = turnOn))
+        hub.updateRule(hub.fullRule.copy(switchOnPause = turnOn))
         if (turnOn) {
             try {
                 AutomationService.start(this)

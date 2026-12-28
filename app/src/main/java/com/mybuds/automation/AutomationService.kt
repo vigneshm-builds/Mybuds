@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -54,7 +55,7 @@ class AutomationService : Service() {
     private var turningDown: Job? = null
     private lateinit var audio: AudioManager
 
-    /** The control connection failed for good, but the buds still play sound and the speaker guard waits for them to leave. */
+    /** The control connection failed for good, but the buds still play sound. The speaker guard and the battery warnings go on without it. */
     private var onlyGuarding = false
     private val outputs = object : AudioDeviceCallback() {
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
@@ -111,6 +112,7 @@ class AutomationService : Service() {
         started = true
         hub = hub()
         hub.refreshDevices()
+        val address = hub.address.value
         rule = TransparencyRule(
             scope,
             transparency = TRANSPARENCY_MODE,
@@ -127,7 +129,7 @@ class AutomationService : Service() {
                 (lastApp in hub.rule.value.ignoredApps).also { if (it) hub.log("Automation: ignored a pause from an app you excluded") }
             },
             savedMode = hub.modeToRestore,
-            saveMode = { hub.modeToRestore = it },
+            saveMode = { if (hub.address.value == address) hub.modeToRestore = it },
             awake = { work -> awake(SWITCH_AWAKE_MS, work) },
         )
         calls = CallWatcher(this) { inCall ->
@@ -165,7 +167,7 @@ class AutomationService : Service() {
             }
         }
         scope.launch {
-            combine(hub.buds.map { it.battery }, hub.rule) { battery, rule -> battery to rule.lowBatteryPercent }
+            combine(hub.battery, hub.rule) { battery, rule -> battery to rule.lowBatteryPercent }
                 .distinctUntilChanged()
                 .collect { (battery, threshold) -> batteryAlert.check(battery, threshold) }
         }
@@ -176,6 +178,11 @@ class AutomationService : Service() {
         }
         scope.launch {
             hub.buds.map { it.connection }.distinctUntilChanged().collectLatest(::onConnection)
+        }
+        scope.launch {
+            // What is remembered here belongs to the buds it was started for.
+            hub.address.first { it != address }
+            stopSelf()
         }
         scope.launch {
             var away = false
@@ -246,7 +253,7 @@ class AutomationService : Service() {
                 } else {
                     // The receiver starts this again the next time the buds connect.
                     hub.gaveUpAt = SystemClock.elapsedRealtime()
-                    onlyGuarding = hub.rule.value.speakerGuard &&
+                    onlyGuarding = hub.rule.value.let { it.speakerGuard || it.sendsWarnings } &&
                         audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.isBuds(hub.savedAddress) }
                     if (!onlyGuarding) stopSelf()
                 }
@@ -256,6 +263,14 @@ class AutomationService : Service() {
                 awake(CONNECT_AWAKE_MS) { awaitCancellation() }
             }
             Connection.Idle -> rule.onDisconnected()
+            Connection.SoundOnly -> {
+                rule.onDisconnected()
+                // Many buds only tell the phone their battery when they connect.
+                while (true) {
+                    delay(BATTERY_POLL_MS)
+                    hub.refreshBattery()
+                }
+            }
         }
     }
 

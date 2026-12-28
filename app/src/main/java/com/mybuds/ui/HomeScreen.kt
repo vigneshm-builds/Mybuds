@@ -1,5 +1,6 @@
 package com.mybuds.ui
 
+import com.mybuds.Support
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,6 +74,7 @@ class HomeActions(
     val openRoom: () -> Unit = {},
     val openStops: () -> Unit = {},
     val openFind: () -> Unit = {},
+    val openModes: () -> Unit = {},
     val openSettings: () -> Unit = {},
     val openBluetoothSettings: () -> Unit = {},
 )
@@ -95,7 +97,7 @@ fun HomeScreen(state: ScreenState, actions: HomeActions, starting: Boolean = fal
                     ) {
                         StageTitle(state, actions)
                         PairStage(state, mode, actions.openTouch)
-                        if (state.buds.connection is Connection.Ready) state.timeLeft?.let { TimeLeftLine(it) }
+                        if (state.battery != null) state.timeLeft?.let { TimeLeftLine(it) }
                     }
                 }
                 if (state.selected == null) {
@@ -104,10 +106,19 @@ fun HomeScreen(state: ScreenState, actions: HomeActions, starting: Boolean = fal
                     return@LazyColumn
                 }
                 item {
-                    AnimatedVisibility(mode != null) { NoiseMode(state.buds, actions.setMode) }
+                    AnimatedVisibility(mode != null) {
+                        if (state.support.modes.known.isNotEmpty()) NoiseMode(state.buds, state.support, actions.setMode)
+                        else if (!state.support.modesLearned) SetUpModes(actions.openModes)
+                    }
+                    if (state.buds.connection is Connection.SoundOnly) {
+                        Note(
+                            "Only their maker's own app can change the noise mode, equaliser and touch controls of these buds. What you see here works through your phone.",
+                            Modifier.padding(top = 12.dp),
+                        )
+                    }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
-                if (starting) item { StartHere(state.rule, actions) }
+                if (starting) item { StartHere(state.rule, state.support, actions) }
                 item { SectionTitle("Tools", top = if (starting) 28 else 8) }
                 item {
                     Group {
@@ -119,7 +130,7 @@ fun HomeScreen(state: ScreenState, actions: HomeActions, starting: Boolean = fal
                             "Wake me at my stop", if (onTheWayTo != null) "On the way to $onTheWayTo" else "Get told before your bus or train stop",
                             R.drawable.ic_place, onClick = actions.openStops,
                         )
-                        LinkRow("Find my buds", "Play a loud sound from them", R.drawable.ic_find, onClick = actions.openFind)
+                        if (state.support.controls) LinkRow("Find my buds", "Play a loud sound from them", R.drawable.ic_find, onClick = actions.openFind)
                     }
                 }
                 item { Spacer(Modifier.height(24.dp)) }
@@ -130,11 +141,11 @@ fun HomeScreen(state: ScreenState, actions: HomeActions, starting: Boolean = fal
 
 /** The three that are useful to anyone, for someone who has just installed the app. */
 @Composable
-private fun StartHere(rule: RuleSettings, actions: HomeActions) {
+private fun StartHere(rule: RuleSettings, support: Support, actions: HomeActions) {
     Column {
         SectionTitle("Start with these", top = 20)
         Group {
-            SwitchRow("Hear around you when you pause", "Switches to transparency, then back when you play", rule.switchOnPause, R.drawable.ic_pause) {
+            if (support.has(TRANSPARENCY_MODE)) SwitchRow("Hear around you when you pause", "Switches to transparency, then back when you play", rule.switchOnPause, R.drawable.ic_pause) {
                 actions.updateRule(rule.copy(switchOnPause = it))
             }
             SwitchRow("Start at a safe volume", "Turns music down to ${rule.safeVolumePercent}% each time your buds connect", rule.safeVolume, R.drawable.ic_volume) {
@@ -178,9 +189,9 @@ private fun StageTitle(state: ScreenState, actions: HomeActions) {
             else when (connection) {
                 Connection.Idle -> "Not connected"
                 is Connection.Trying -> "Connecting"
-                is Connection.Ready -> "Connected"
+                is Connection.Ready, Connection.SoundOnly -> "Connected"
                 is Connection.Failed -> when (connection.why) {
-                    Failure.REFUSED -> "Couldn't reach the buds. Take them out of the case, and close HeyMelody if it's open."
+                    Failure.REFUSED -> "Couldn't reach the buds. Take them out of the case, and close HeyMelody or realme Link if one is open."
                     Failure.SILENT -> "The buds didn't answer. Open Settings, then Diagnostics, and share the log."
                     Failure.DROPPED ->
                         if (state.rule.anyOn) "The connection dropped. Trying again shortly." else "The connection dropped."
@@ -219,21 +230,23 @@ private fun TimeLeftLine(left: TimeLeft) {
 /** Both buds and the case in the sound around them, each over its own battery level. */
 @Composable
 private fun PairStage(state: ScreenState, mode: Int?, openTouch: (Side) -> Unit) {
-    val ready = state.buds.connection is Connection.Ready
+    val up = state.buds.connection is Connection.Ready || state.buds.connection is Connection.SoundOnly
     val battery = state.battery
     Box(Modifier.fillMaxWidth()) {
         SoundField(mode, Modifier.fillMaxWidth().height(220.dp).padding(top = 12.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 16.dp, bottom = 20.dp)) {
-            val known = battery != null
-            BudColumn(Side.LEFT, ready, battery?.left, known, state.selected != null, openTouch)
+            val known = battery != null && battery.whole == null
+            val touchable = state.selected != null && state.support.controls
+            BudColumn(Side.LEFT, up, battery?.left, known, touchable, openTouch)
             Column(Modifier.weight(0.8f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.height(190.dp), Alignment.BottomCenter) {
                     Case(battery?.case?.charging == true, Modifier.width(76.dp).padding(bottom = 6.dp))
                 }
                 // The buds give 0 when they are out of the case and can't ask it.
+                battery?.whole?.let { Level("Buds", it, Modifier.semantics(mergeDescendants = true) {}) }
                 if (known) Level("Case", battery.case?.takeIf { it.percent > 0 }, Modifier.semantics(mergeDescendants = true) {})
             }
-            BudColumn(Side.RIGHT, ready, battery?.right, known, state.selected != null, openTouch)
+            BudColumn(Side.RIGHT, up, battery?.right, known, touchable, openTouch)
         }
     }
 }
@@ -261,14 +274,21 @@ private fun Level(name: String, level: BatteryLevel?, modifier: Modifier = Modif
 }
 
 @Composable
-private fun NoiseMode(buds: BudsState, setMode: (Int) -> Unit) {
+private fun SetUpModes(open: () -> Unit) = Notice(
+    "Set up noise modes", "Mybuds hasn't met this model yet. Listen to a few sounds once, and it learns which mode is which.",
+    "Set up", open, Modifier.padding(top = 16.dp),
+)
+
+@Composable
+private fun NoiseMode(buds: BudsState, support: Support, setMode: (Int) -> Unit) {
+    val modes = NOISE_MODES.filter { support.has(it.first) }
     Column(Modifier.padding(horizontal = Edge).padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
         PillSelector(
-            NOISE_MODES.map { it.second },
-            NOISE_MODES.indexOfFirst { it.first == buds.reportedMode },
+            modes.map { it.second },
+            modes.indexOfFirst { it.first == buds.reportedMode },
             ground = MaterialTheme.colorScheme.surfaceContainer,
-            top = { ModeGlyph(NOISE_MODES[it].first, Modifier.size(52.dp, 22.dp)) },
-        ) { setMode(NOISE_MODES[it].first) }
+            top = { ModeGlyph(modes[it].first, Modifier.size(52.dp, 22.dp)) },
+        ) { setMode(modes[it].first) }
         if (buds.refusedMode != null) {
             Text(
                 "The buds didn't change mode. Try it again.",

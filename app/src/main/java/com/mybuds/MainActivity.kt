@@ -1,5 +1,6 @@
 package com.mybuds
 
+import com.mybuds.ui.ModesScreen
 import android.Manifest
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
@@ -241,6 +242,7 @@ class MainActivity : ComponentActivity() {
                                 openRoom = { page = Page.ROOM },
                                 openStops = { page = Page.STOPS },
                                 openFind = { page = Page.FIND },
+                                openModes = { page = Page.MODES },
                                 openSettings = { page = Page.SETTINGS },
                                 openBluetoothSettings = { open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                             ),
@@ -257,6 +259,7 @@ class MainActivity : ComponentActivity() {
                                 updateRule = ::updateRule,
                                 openPause = { page = Page.PAUSE },
                                 openAppSounds = { page = Page.APP_SOUNDS },
+                                openModes = { page = Page.MODES },
                                 openAppSettings = ::openAppSettings,
                                 openNotificationSettings = {
                                     open(
@@ -265,6 +268,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 },
                             ),
+                            state.support,
                         )
                         Page.PAUSE -> PauseScreen(state.rule, ::updateRule, { page = Page.APPS }, back)
                         Page.SETTINGS -> SettingsScreen(
@@ -275,6 +279,7 @@ class MainActivity : ComponentActivity() {
                                 addRoomTile = { AddToPhone.roomTile(this@MainActivity) },
                                 addPauseTile = { AddToPhone.pauseTile(this@MainActivity) },
                                 openDual = { page = Page.DUAL },
+                                openModes = { page = Page.MODES },
                                 changeBuds = {
                                     model.select(null)
                                     page = Page.BUDS
@@ -283,9 +288,10 @@ class MainActivity : ComponentActivity() {
                                 openDiagnostics = { page = Page.DIAGNOSTICS },
                                 back = back,
                             ),
+                            state.support,
                         )
-                        Page.SOUND -> SoundScreen(state.buds, budsActions, buds::readSound)
-                        Page.TOUCH -> TouchScreen(state.buds, side, { side = it }, budsActions, buds::readTouch, room = roomSettings, setRoomTap = ::setRoomTap)
+                        Page.SOUND -> SoundScreen(state.buds, budsActions, buds::readSound, support = state.support)
+                        Page.TOUCH -> TouchScreen(state.buds, side, { side = it }, budsActions, buds::readTouch, room = roomSettings, setRoomTap = ::setRoomTap, modes = state.support.modes)
                         Page.APPS -> AppsScreen(
                             state,
                             mediaAccess,
@@ -366,7 +372,9 @@ class MainActivity : ComponentActivity() {
                                 readTouch = buds::readTouch,
                                 openAppSettings = ::openAppSettings,
                             ),
+                            state.support,
                         )
+                        Page.MODES -> ModesScreen(state.buds, model::tryModeCode, model::learnModes, back)
                         Page.DUAL -> DualConnectionScreen(state.buds, budsActions, buds::readConnections, back)
                         Page.FIND -> FindScreen(state.buds, budsActions, back)
                         Page.DIAGNOSTICS -> TestScreen(
@@ -388,12 +396,14 @@ class MainActivity : ComponentActivity() {
 
                 if (allowed) {
                     // Nothing else is of use until there are buds to use it with.
-                    val shown = if (state.selected == null && page.tab != null) Page.BUDS else page
+                    val tabs = if (state.support.controls) Tab.entries else listOf(Tab.BUDS, Tab.AUTOMATIONS)
+                    val shown = if (page.tab != null && (state.selected == null || page.tab !in tabs)) Page.BUDS else page
                     BackHandler(enabled = shown != Page.BUDS) { page = shown.from }
                     AppFrame(
                         shown,
                         tabOf = { it.tab },
                         showTabs = state.selected != null,
+                        tabs = tabs,
                         openTab = { tab -> page = Page.entries.first { it.tab == tab } },
                         depthOf = { it.depth },
                     ) { Show(it) }
@@ -460,7 +470,7 @@ class MainActivity : ComponentActivity() {
     /** Every page. One without a [tab] is opened from another page, and Back returns there. */
     private enum class Page(val tab: Tab? = null) {
         BUDS(Tab.BUDS), AUTOMATIONS(Tab.AUTOMATIONS), SOUND(Tab.SOUND), TOUCH(Tab.TOUCH),
-        ROOM, STOPS, FIND, SETTINGS, DUAL, DIAGNOSTICS, PAUSE, APPS, APP_SOUNDS;
+        ROOM, STOPS, FIND, MODES, SETTINGS, DUAL, DIAGNOSTICS, PAUSE, APPS, APP_SOUNDS;
 
         val from: Page get() = when (this) {
             APPS -> PAUSE

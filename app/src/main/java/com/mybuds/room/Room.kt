@@ -23,28 +23,37 @@ data class RoomSettings(
 data class RoomState(val listening: Boolean = false, val resting: Boolean = false, val problem: String? = null)
 
 /** Room Listener's settings and what it is doing. No sound is ever kept. */
-class Room(private val prefs: SharedPreferences) {
-    private val _settings = MutableStateFlow(
-        RoomSettings().let {
-            RoomSettings(
-                prefs.getInt(KEY_BOOST, it.boost),
-                prefs.getInt(KEY_MINUTES, it.stopAfterMinutes),
-                prefs.getBoolean(KEY_ANC, it.useAnc),
-                prefs.getBoolean(KEY_TAP, it.tapShortcut),
-            )
-        },
-    )
+class Room(
+    private val prefs: SharedPreferences,
+    /** Where the taps of the chosen buds are kept. Null while none are chosen. */
+    private val buds: () -> SharedPreferences? = { prefs },
+) {
+    private val _settings = MutableStateFlow(load())
     val settings: StateFlow<RoomSettings> = _settings
     private val _state = MutableStateFlow(RoomState())
     val state: StateFlow<RoomState> = _state
+
+    private fun load(): RoomSettings {
+        val defaults = RoomSettings()
+        return RoomSettings(
+            prefs.getInt(KEY_BOOST, defaults.boost),
+            prefs.getInt(KEY_MINUTES, defaults.stopAfterMinutes),
+            prefs.getBoolean(KEY_ANC, defaults.useAnc),
+            buds()?.getBoolean(KEY_TAP, defaults.tapShortcut) ?: defaults.tapShortcut,
+        )
+    }
+
+    fun onBudsChanged() {
+        _settings.value = load()
+    }
 
     fun update(settings: RoomSettings) {
         prefs.edit {
             putInt(KEY_BOOST, settings.boost)
             putInt(KEY_MINUTES, settings.stopAfterMinutes)
             putBoolean(KEY_ANC, settings.useAnc)
-            putBoolean(KEY_TAP, settings.tapShortcut)
         }
+        buds()?.edit { putBoolean(KEY_TAP, settings.tapShortcut) }
         _settings.value = settings
     }
 
@@ -62,12 +71,12 @@ class Room(private val prefs: SharedPreferences) {
         if (on) {
             // Already set taps aren't what was there before.
             val before = taps.filter { !_settings.value.tapShortcut || it.action != TouchAction.ASSISTANT }
-            prefs.edit { before.forEach { putInt(KEY_OLD_TAP + it.bud, it.action) } }
+            buds()?.edit { before.forEach { putInt(KEY_OLD_TAP + it.bud, it.action) } }
             taps.filter { it.action != TouchAction.ASSISTANT }.forEach { session.setTouch(it.copy(action = TouchAction.ASSISTANT)) }
         } else {
             // Left alone if it was changed on the Touch page meanwhile.
             taps.filter { it.action == TouchAction.ASSISTANT }.forEach {
-                session.setTouch(it.copy(action = prefs.getInt(KEY_OLD_TAP + it.bud, TouchAction.PREVIOUS)))
+                session.setTouch(it.copy(action = buds()?.getInt(KEY_OLD_TAP + it.bud, TouchAction.PREVIOUS) ?: TouchAction.PREVIOUS))
             }
         }
         update(_settings.value.copy(tapShortcut = on))
@@ -78,6 +87,9 @@ class Room(private val prefs: SharedPreferences) {
         /** Whether three taps on both buds really ask for it, as the buds report it. */
         fun tapsSet(touch: List<TouchControl>?) =
             touch.orEmpty().filter { it.gesture == Gesture.TRIPLE_TAP }.let { taps -> taps.isNotEmpty() && taps.all { it.action == TouchAction.ASSISTANT } }
+
+        /** Whether this is kept for one pair of buds. */
+        fun isOwn(key: String) = key == KEY_TAP || key.startsWith(KEY_OLD_TAP)
 
         private const val KEY_BOOST = "room_boost"
         private const val KEY_MINUTES = "room_minutes"

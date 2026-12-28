@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import com.mybuds.Connection
 import com.mybuds.ScreenState
 import com.mybuds.automation.RuleSettings
-import com.mybuds.protocol.PRESETS
 
 /** Chooses which apps' pauses count. */
 @Composable
@@ -75,7 +74,7 @@ fun AppSoundsScreen(
     val ready = state.buds.connection is Connection.Ready
     // For the names of the user's own equalisers.
     LaunchedEffect(ready) { if (ready) readSound() }
-    val sounds = PRESETS + state.buds.settings.customEqs.orEmpty().associate { it.id to it.name }
+    val sounds = state.support.presets + state.buds.settings.customEqs.orEmpty().associate { it.id to it.name }
     fun name(sound: Int?) = if (sound == null) "Leave as it is" else sounds[sound] ?: "Your own"
 
     changing?.let { app ->
@@ -102,6 +101,7 @@ fun AppSoundsScreen(
             item { AccessRequest(openAccess, openAppSettings) }
             return@Page
         }
+        if (ready && sounds.isEmpty()) item { Note("Mybuds doesn't know any equalisers on these buds. If you make your own in their app, it shows up here.") }
         item {
             Note(
                 if (state.apps.isEmpty()) "Play something with an automation on, and the app will show up here."

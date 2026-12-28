@@ -118,10 +118,12 @@ class RequestFactory {
 
 data class BatteryLevel(val percent: Int, val charging: Boolean)
 
-data class Battery(val left: BatteryLevel?, val right: BatteryLevel?, val case: BatteryLevel?)
+/** [whole] is one level for the pair, from the phone, when the buds can't be asked for each part. */
+data class Battery(val left: BatteryLevel?, val right: BatteryLevel?, val case: BatteryLevel?, val whole: BatteryLevel? = null)
 
-// Confirmed by ear on real Nord Buds 3. Other models use these codes differently, and the published
-// ones for the Nord Buds 3 Pro have transparency and off the other way round.
+// How the app names the three modes. They are also the codes of the Nord Buds 3, confirmed by ear. Other models use
+// other codes, and the published ones for the Nord Buds 3 Pro have transparency and off the other way round, so
+// NoiseModes turns these into what the chosen buds understand.
 const val ANC_MODE = 0x01
 const val OFF_MODE = 0x02
 const val TRANSPARENCY_MODE = 0x04
