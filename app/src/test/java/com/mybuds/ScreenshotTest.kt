@@ -143,6 +143,8 @@ class HomeScreenshotTest : ScreenshotTest() {
     @Test fun pauseOff() = shoot("pause-off", dark = true) { PauseScreen(RuleSettings(), {}, {}, {}) }
     @Test @Config(qualifiers = "w411dp-h1000dp-xhdpi") fun settings() = shoot("settings") { SettingsScreen(buds.name, true, SettingsActions()) }
     @Test @Config(fontScale = 1.5f, qualifiers = "w360dp-h1700dp-xhdpi") fun settingsLargeText() = shoot("settings-large-text", dark = true) { SettingsScreen(buds.name, false, SettingsActions()) }
+    @Test fun homeAway() = shoot("home-away") { Home(ready.copy(buds = BudsState(), budsOnPhone = false)) }
+    @Test @Config(fontScale = 1.5f) fun homeAwayLargeText() = shoot("home-away-large-text", dark = true) { Home(ready.copy(buds = BudsState(), budsOnPhone = false)) }
     @Test fun homeIdle() = shoot("home-idle") { Home(ready.copy(buds = BudsState())) }
     @Test fun homeConnecting() = shoot("home-connecting", dark = true) { Home(ready.copy(buds = BudsState(Connection.Trying("Classic")))) }
     @Test @Config(qualifiers = "w360dp-h740dp-xhdpi") fun homeOneBudUnknown() = shoot("home-unknown-battery") {

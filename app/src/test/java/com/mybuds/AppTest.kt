@@ -1,5 +1,8 @@
 package com.mybuds
 
+import org.robolectric.shadows.AudioDeviceInfoBuilder
+import android.media.AudioManager
+import android.media.AudioDeviceInfo
 import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.os.Looper
@@ -62,11 +65,31 @@ class AppTest {
         shadowOf(buds).setName("OnePlus Nord Buds 3")
         shadowOf(adapter).setBondedDevices(setOf(buds))
         app.hub.linksFor = { listOf { fake } }
+        shadowOf(app.getSystemService(AudioManager::class.java)).addOutputDevice(budsSound, true)
         app.hub.refreshDevices()
         app.hub.select(PairedDevice("00:11:22:33:44:55", "OnePlus Nord Buds 3"))
         screen = ActivityScenario.launch(MainActivity::class.java)
-        tap("Connect now")
+        // The buds are on the phone, so nothing has to be tapped.
         compose.onNodeWithText("Connected").assertIsDisplayed()
+    }
+
+    private val budsSound = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP).build()
+
+    @Test fun `buds taken out while the app is open connect by themselves`() {
+        val audio = shadowOf(app.getSystemService(AudioManager::class.java))
+        audio.removeOutputDevice(budsSound, true)
+        app.hub.disconnect()
+        compose.waitForIdle()
+        compose.onNodeWithText("Open Bluetooth settings").assertIsDisplayed()
+        compose.onAllNodesWithText("Connect now").assertCountEquals(0)
+        app.hub.linksFor = { listOf { FakeBuds("back") } }
+        audio.addOutputDevice(budsSound, true)
+        compose.waitForIdle()
+        // Waits in a screen run on the clock of the test rule.
+        compose.mainClock.advanceTimeBy(5_000)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        compose.waitForIdle()
+        assertEquals(Connection.Ready("back"), app.hub.buds.value.connection)
     }
 
     @After fun close() {

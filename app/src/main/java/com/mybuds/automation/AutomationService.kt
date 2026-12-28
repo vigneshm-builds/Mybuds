@@ -177,6 +177,26 @@ class AutomationService : Service() {
         scope.launch {
             hub.buds.map { it.connection }.distinctUntilChanged().collectLatest(::onConnection)
         }
+        scope.launch {
+            var away = false
+            // Sound sent to another output by hand doesn't end a connection that works.
+            combine(hub.budsArriving, hub.buds) { here, buds -> here || buds.connection is Connection.Ready }.distinctUntilChanged().collectLatest { here ->
+                if (!here) {
+                    away = true
+                    delay(AWAY_MS)
+                    // The receiver starts this again when they are back.
+                    stopSelf()
+                } else if (away) {
+                    away = false
+                    onlyGuarding = false
+                    retries = 0
+                    awake(SETTLE_MS * 2) {
+                        delay(SETTLE_MS)
+                        connect()
+                    }
+                }
+            }
+        }
         audio = getSystemService(AudioManager::class.java)
         audio.registerAudioDeviceCallback(outputs, null)
         playback.start()
@@ -187,6 +207,7 @@ class AutomationService : Service() {
         // Never replace a connection that already works or is being made.
         if (isLive()) return
         hub.refreshDevices()
+        // Does nothing while the buds are away. Their sound arriving calls this again.
         if (hub.hasDevice) hub.connect() else stopSelf()
     }
 
@@ -349,7 +370,9 @@ class AutomationService : Service() {
         private const val FINISH_MS = 8_000L
         private const val BATTERY_POLL_MS = 5 * 60_000L
         private const val BUDS_JUST_CONNECTED = "buds_just_connected"
-        private const val SETTLE_MS = 3_000L
+        const val SETTLE_MS = 3_000L
+        /** Long enough for a short trip to the case. */
+        private const val AWAY_MS = 60_000L
         private const val QUIET_AFTER_FAILURE_MS = 3_000L
         private val RETRY_DELAYS_MS = listOf(3_000L, 10_000L, 30_000L)
 

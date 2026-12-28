@@ -21,7 +21,7 @@ class NoiseModeTile : TileService() {
 
     override fun onStartListening() {
         showing?.cancel()
-        showing = scope.launch { combine(hub.state, hub.quickMode.state, hub.headphones, BudsStatus::of).distinctUntilChanged().collect(::show) }
+        showing = scope.launch { combine(hub.state, hub.quickMode.state, hub.budsArriving, BudsStatus::of).distinctUntilChanged().collect(::show) }
     }
 
     override fun onStopListening() {

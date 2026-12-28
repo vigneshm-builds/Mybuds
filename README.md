@@ -62,6 +62,7 @@ Mybuds and HeyMelody can't both be connected to the buds' controls at once.
 - A mode you pick yourself is left alone.
 - The mode to go back to is saved, so putting the buds away while paused doesn't lose it.
 - A background service holds the connection. It starts when the buds connect and stops when they go away.
+- Mybuds never calls the buds before the phone plays through them. Called earlier, they can end up connected without sound.
 
 ## Build
 

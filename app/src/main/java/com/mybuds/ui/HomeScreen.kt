@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -156,7 +157,8 @@ private fun StartHere(rule: RuleSettings, actions: HomeActions) {
 @Composable
 private fun StageTitle(state: ScreenState, actions: HomeActions) {
     val connection = state.buds.connection
-    val failed = connection is Connection.Failed && connection.why != Failure.REFUSED
+    val away = !state.budsOnPhone && (connection is Connection.Idle || connection is Connection.Failed)
+    val failed = !away && connection is Connection.Failed && connection.why != Failure.REFUSED
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp), Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -172,8 +174,9 @@ private fun StageTitle(state: ScreenState, actions: HomeActions) {
         }
         if (state.selected == null) return@Column
         Text(
-            when (connection) {
-                Connection.Idle -> if (state.rule.anyOn) "Waiting for your buds to connect" else "Not connected"
+            if (away) "Take your buds out and they connect by themselves. If they don't, tap their name in Bluetooth settings."
+            else when (connection) {
+                Connection.Idle -> "Not connected"
                 is Connection.Trying -> "Connecting"
                 is Connection.Ready -> "Connected"
                 is Connection.Failed -> when (connection.why) {
@@ -190,7 +193,9 @@ private fun StageTitle(state: ScreenState, actions: HomeActions) {
         if (connection is Connection.Trying) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(end = 12.dp, top = 8.dp))
         }
-        if (connection is Connection.Idle || connection is Connection.Failed) {
+        if (away) {
+            FilledTonalButton(actions.openBluetoothSettings, Modifier.padding(top = 8.dp)) { Text("Open Bluetooth settings") }
+        } else if (connection is Connection.Idle || connection is Connection.Failed) {
             Button(actions.retry, Modifier.padding(top = 8.dp)) { Text("Connect now") }
         }
     }

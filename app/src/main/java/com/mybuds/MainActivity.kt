@@ -58,6 +58,11 @@ import com.mybuds.trip.Stop
 import com.mybuds.trip.StopAlert
 import com.mybuds.trip.TripService
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.mybuds.ui.Tab
 import com.mybuds.ui.TestScreen
@@ -130,10 +135,6 @@ class MainActivity : ComponentActivity() {
                     allowed = hasPermissions()
                     if (allowed) {
                         model.refreshDevices()
-                        // Covers buds that were already connected before the rule could see them.
-                        if (model.rule.value.anyOn && model.hasDevice && model.headphonesInUse) {
-                            AutomationService.start(this@MainActivity)
-                        }
                     }
                     unrestricted = isUnrestricted()
                     mediaAccess = MediaApps.hasAccess(this@MainActivity)
@@ -143,6 +144,24 @@ class MainActivity : ComponentActivity() {
                     if (RoomListenerService.mayListen(this@MainActivity)) micRefused = false
                     TripService.resume(this@MainActivity)
                     onPauseOrDispose { }
+                }
+
+                // Buds taken out while the app is on screen connect by themselves.
+                val lifecycle = LocalLifecycleOwner.current.lifecycle
+                LaunchedEffect(allowed) {
+                    if (allowed) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        var away = false
+                        model.budsArriving.collectLatest { here ->
+                            if (!here) {
+                                away = true
+                            } else {
+                                // The phone is still setting up their sound, and often refuses a second connection.
+                                if (away) delay(AutomationService.SETTLE_MS)
+                                away = false
+                                connect()
+                            }
+                        }
+                    }
                 }
 
                 val state by model.state.collectAsStateWithLifecycle()
@@ -208,9 +227,7 @@ class MainActivity : ComponentActivity() {
                             state,
                             HomeActions(
                                 select = model::select,
-                                retry = {
-                                    if (state.rule.anyOn) AutomationService.start(this@MainActivity) else model.connect()
-                                },
+                                retry = ::connect,
                                 setMode = buds::setMode,
                                 updateRule = ::updateRule,
                                 doneStarting = {
@@ -392,6 +409,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private val look get() = getSharedPreferences("look", MODE_PRIVATE)
+
+    private fun connect() {
+        val connection = model.buds.value.connection
+        when {
+            connection is Connection.Ready || connection is Connection.Trying -> {}
+            model.rule.value.anyOn -> AutomationService.start(this)
+            else -> model.connect()
+        }
+    }
 
     private fun hasPermissions() =
         PERMISSIONS.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }

@@ -48,8 +48,9 @@ class MediaApps(private val context: Context, private val onPlaying: (packageNam
             }
             controller.registerCallback(callback)
             watched[controller] = callback
-            report(controller, controller.playbackState)
         }
+        // The one in front comes first in the list, so it is reported last and counts.
+        sessions.asReversed().forEach { report(it, it.playbackState) }
     }
 
     private fun report(controller: MediaController, state: PlaybackState?) {

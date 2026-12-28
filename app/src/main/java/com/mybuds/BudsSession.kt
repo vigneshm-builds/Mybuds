@@ -88,7 +88,7 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
     fun connect(links: List<() -> BudsLink>) {
         disconnect()
         connecting = scope.launch {
-            var anyOpened = false
+            var failure = Failure.REFUSED
             for (create in links) {
                 val candidate = try {
                     create()
@@ -101,10 +101,11 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
                 log("Trying ${candidate.label}")
                 try {
                     candidate.open()
-                    anyOpened = true
+                    failure = Failure.SILENT
                     log("${candidate.label}: connected")
                     startReading(candidate)
                     if (findsReply()) {
+                        failure = Failure.DROPPED
                         _state.update { it.copy(connection = Connection.Ready(candidate.label)) }
                         log("${candidate.label}: the buds are answering")
                         readEverything()
@@ -117,7 +118,7 @@ class BudsSession(private val scope: CoroutineScope, private val log: (String) -
                 coroutineContext.ensureActive()
                 release()
             }
-            _state.update { it.copy(connection = Connection.Failed(if (anyOpened) Failure.SILENT else Failure.REFUSED)) }
+            _state.update { it.copy(connection = Connection.Failed(failure)) }
         }
     }
 

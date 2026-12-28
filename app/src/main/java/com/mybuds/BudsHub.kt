@@ -1,6 +1,12 @@
 package com.mybuds
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import com.mybuds.automation.AutomationService
+import com.mybuds.automation.isBuds
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -54,6 +60,8 @@ data class PairedDevice(val address: String, val name: String)
 
 data class ScreenState(
     val bluetoothOn: Boolean = true,
+    /** Whether the phone plays through the chosen buds. Until it does, they are not called. */
+    val budsOnPhone: Boolean = true,
     val devices: List<PairedDevice> = emptyList(),
     val selected: PairedDevice? = null,
     val buds: BudsState = BudsState(),
@@ -64,7 +72,6 @@ data class ScreenState(
     /** Apps seen playing media. Filled only if the user allows it. */
     val apps: List<MediaApp> = emptyList(),
     /** Null while it is still being learned, or the buds are away. */
-    /** Known only once these buds have been timed. */
     val minutesLeft: Int? = null,
     val timeLeft: TimeLeft? = null,
 ) {
@@ -106,17 +113,35 @@ class BudsHub(private val app: Context) {
         get() = app.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
 
-    /** [headphonesInUse] now, and each time it changes. */
-    val headphones: Flow<Boolean> = callbackFlow {
+    /**
+     * Whether the phone plays through the chosen buds. Only then may the control connection be opened: buds that are
+     * called before the phone has connected their sound can count as connected and stay silent.
+     */
+    val budsOnPhone: Boolean
+        get() {
+            // The saved one counts before the list of devices has been read.
+            val chosen = local.value.selected?.address ?: savedAddress ?: return false
+            return app.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.isBuds(chosen) }
+        }
+
+    /** Now, and each time the phone gains or loses something to play through. */
+    private val outputs: Flow<Unit> = callbackFlow {
         val audio = app.getSystemService(AudioManager::class.java)
         val callback = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) { trySend(headphonesInUse) }
-            override fun onAudioDevicesRemoved(removed: Array<AudioDeviceInfo>) { trySend(headphonesInUse) }
+            override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) { trySend(Unit) }
+            override fun onAudioDevicesRemoved(removed: Array<AudioDeviceInfo>) { trySend(Unit) }
         }
-        trySend(headphonesInUse)
+        trySend(Unit)
         audio.registerAudioDeviceCallback(callback, null)
         awaitClose { audio.unregisterAudioDeviceCallback(callback) }
-    }.distinctUntilChanged()
+    }
+
+    /** [budsOnPhone] now, and each time it changes. */
+    val budsArriving: StateFlow<Boolean> = combine(outputs, local.map { it.selected?.address }.distinctUntilChanged()) { _, _ -> budsOnPhone }
+        .stateIn(scope, SharingStarted.Eagerly, budsOnPhone)
+
+    /** Different buds were asked for, so the old ones aren't chosen again unasked. */
+    private var choosing = false
 
     /** Replaced in tests, which have no Bluetooth. */
     internal var linksFor: (BluetoothDevice) -> List<() -> BudsLink> = ::bluetoothLinks
@@ -130,6 +155,26 @@ class BudsHub(private val app: Context) {
     }
 
     init {
+        scope.launch {
+            combine(budsArriving, buds.map { it.connection }) { _, connection -> connection }.collect { connection ->
+                // Asked again, because the phone's news of a change can be a moment late.
+                val here = budsOnPhone
+                local.update { it.copy(budsOnPhone = here) }
+                // Never keep calling buds that were put away. An open connection ends by itself.
+                if (!here && (connection is Connection.Trying || connection is Connection.Failed)) session.disconnect()
+            }
+        }
+        // Can change from quick settings, while the app stays open.
+        app.registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (AutomationService.hasPermission(app)) refreshDevices()
+                }
+            },
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply { addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED) },
+            // Sent by the Bluetooth app, which is another app to Android. Only the system can send these.
+            Context.RECEIVER_EXPORTED,
+        )
         scope.launch {
             buds.map { BatteryClock.lowest(it.battery) to it.reportedMode }.distinctUntilChanged().collectLatest { (reading, mode) ->
                 batteryClock.onReading(reading, SystemClock.elapsedRealtime())
@@ -159,7 +204,7 @@ class BudsHub(private val app: Context) {
             old.copy(
                 bluetoothOn = on,
                 devices = devices,
-                selected = kept ?: devices.singleOrNull { it.looksLikeBuds() },
+                selected = kept ?: devices.singleOrNull { it.looksLikeBuds() }.takeUnless { choosing },
             )
         }
         // Not cleared when Bluetooth is off, or the choice would be lost.
@@ -168,12 +213,15 @@ class BudsHub(private val app: Context) {
 
     fun select(device: PairedDevice?) {
         session.disconnect()
+        choosing = device == null
         prefs.edit { putString(KEY_DEVICE, device?.address) }
         local.update { it.copy(selected = device, lastSent = null, heard = emptyMap()) }
     }
 
+    /** Does nothing until the phone plays through the buds. See [budsOnPhone]. */
     fun connect() {
         val device = paired.find { it.address == local.value.selected?.address } ?: return
+        if (!budsOnPhone) return log("Not connecting yet: the phone isn't playing through the buds")
         log("Mybuds ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
         log("Buds model: ${device.name}")
         session.connect(linksFor(device))

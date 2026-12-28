@@ -1,6 +1,8 @@
 package com.mybuds.automation
 
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,9 +17,12 @@ class BudsConnectedReceiver : BroadcastReceiver() {
             BudsWidget.show(context)
             return
         }
-        if (intent.action != BluetoothDevice.ACTION_ACL_CONNECTED) return
+        // The sound can connect long after the rest, for example when the buds are picked in Bluetooth settings.
+        val sound = intent.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED &&
+            intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_CONNECTED
+        if (!sound && intent.action != BluetoothDevice.ACTION_ACL_CONNECTED) return
         val hub = context.hub
-        if (!AutomationService.hasPermission(context) || AutomationService.gaveUpRecently(hub)) return
+        if (!AutomationService.hasPermission(context) || (!sound && AutomationService.gaveUpRecently(hub))) return
         val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
         if (device.address != hub.savedAddress || !hub.rule.value.anyOn) return
         try {

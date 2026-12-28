@@ -3,6 +3,9 @@ package com.mybuds.automation
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Intent
@@ -57,6 +60,7 @@ class AutomationServiceTest {
         shadowOf(buds).setName("OnePlus Nord Buds 3")
         shadowOf(adapter).setBondedDevices(setOf(buds))
         app.hub.refreshDevices()
+        soundOn(true)
     }
 
     @Test fun `runs in the foreground while the rule is on and stops when it is turned off`() {
@@ -229,6 +233,123 @@ class AutomationServiceTest {
         assertEquals(AutomationService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
     }
 
+    /** Whether the phone plays through the buds. */
+    private fun soundOn(on: Boolean) = shadowOf(app.getSystemService(AudioManager::class.java)).run {
+        if (on) addOutputDevice(budsSound, true) else removeOutputDevice(budsSound, true)
+    }
+
+    // Calling the buds before the phone has connected its sound leaves them connected but silent.
+    @Test fun `never calls buds that were put away, and connects when they are back`() {
+        val fake = FakeBuds("first")
+        withService(fake, FakeBuds("back"), FakeBuds("spare"), rule = RuleSettings(modeOnConnect = ANC_MODE)) {
+            fake.close()
+            soundOn(false)
+            pass(seconds = 40)
+            assertEquals(1, opened.size)
+            assertEquals(Connection.Idle, app.hub.buds.value.connection)
+            soundOn(true)
+            pass(seconds = 10)
+            assertEquals(Connection.Ready("back"), app.hub.buds.value.connection)
+            assertEquals(2, opened.size)
+        }
+    }
+
+    @Test fun `waits for the sound when it comes later than the connection`() {
+        soundOn(false)
+        val fake = FakeBuds("good").apply { mode = OFF_MODE }
+        withService(fake, rule = RuleSettings(modeOnConnect = ANC_MODE), intent = justConnected()) {
+            pass(seconds = 15)
+            assertEquals(0, opened.size)
+            soundOn(true)
+            pass(seconds = 10)
+            assertEquals(ANC_MODE, fake.mode)
+        }
+    }
+
+    @Test fun `stops when the buds stay away, and starts at once when they are back`() {
+        withService(FakeBuds("good")) { service ->
+            soundOn(false)
+            opened.single().close()
+            pass(seconds = 90)
+            assertTrue(shadowOf(service).isStoppedBySelf)
+            assertNull(app.hub.gaveUpAt)
+        }
+    }
+
+    @Test fun `keeps a working connection when the sound is sent somewhere else`() {
+        withService(FakeBuds("good")) { service ->
+            soundOn(false)
+            pass(seconds = 90)
+            assertFalse(shadowOf(service).isStoppedBySelf)
+            assertEquals(Connection.Ready("good"), app.hub.buds.value.connection)
+        }
+    }
+
+    @Test fun `knows the saved buds before the list of devices is read`() {
+        // The phone has closed the app and starts it again for the widget.
+        assertTrue(BudsHub(app).budsOnPhone)
+    }
+
+    @Test fun `stops calling when the buds are put away in the middle of it`() {
+        val slow = FakeBuds("slow", answers = false)
+        withService(slow, FakeBuds("spare")) {
+            assertEquals(Connection.Trying("slow"), app.hub.buds.value.connection)
+            soundOn(false)
+            pass(seconds = 1)
+            assertTrue(slow.closed)
+            assertEquals(Connection.Idle, app.hub.buds.value.connection)
+        }
+    }
+
+    @Test fun `connect now doesn't call buds that aren't on the phone`() {
+        soundOn(false)
+        app.hub.linksFor = { listOf({ FakeBuds("good").also(opened::add) }) }
+        app.hub.connect()
+        pass(seconds = 5)
+        assertEquals(0, opened.size)
+    }
+
+    @Test fun `starts when the sound connects after the rest`() {
+        app.hub.updateRule(RuleSettings(switchOnPause = true))
+        fun sound(state: Int) = BudsConnectedReceiver().onReceive(
+            app, Intent(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+                .putExtra(BluetoothProfile.EXTRA_STATE, state).putExtra(BluetoothDevice.EXTRA_DEVICE, buds),
+        )
+        sound(BluetoothProfile.STATE_CONNECTING)
+        assertNull(shadowOf(app).nextStartedService)
+        sound(BluetoothProfile.STATE_CONNECTED)
+        assertEquals(AutomationService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
+    }
+
+    @Test fun `notices Bluetooth being turned on without the app being reopened`() {
+        shadowOf(adapter).setEnabled(false)
+        app.hub.refreshDevices()
+        assertFalse(app.hub.hasDevice)
+        shadowOf(adapter).setEnabled(true)
+        app.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED).putExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_ON))
+        pass(seconds = 1)
+        assertTrue(app.hub.hasDevice)
+    }
+
+    @Test fun `choosing different buds isn't undone by coming back to the app`() {
+        app.hub.select(null)
+        app.hub.refreshDevices()
+        assertFalse(app.hub.hasDevice)
+    }
+
+    @Test fun `with two apps open the one in front counts`() {
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationListenerAccessGranted(MediaApps.component(app), true)
+        val seen = ArrayList<String>()
+        // Android lists the most important one first.
+        shadowOf(app.getSystemService(MediaSessionManager::class.java)).apply {
+            clearControllers()
+            addController(playingIn("front"))
+            addController(playingIn("behind"))
+        }
+        MediaApps(app, seen::add).start()
+        assertEquals("front", seen.last())
+    }
+
     @Test fun `the app opens`() {
         Robolectric.buildActivity(MainActivity::class.java).setup().use { assertFalse(it.get().isFinishing) }
     }
@@ -389,7 +510,6 @@ class AutomationServiceTest {
     private fun soundOnBuds(test: ((Int) -> Unit) -> Unit) {
         var now = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
         app.hub.speakerGuard.outputs = { listOf(now) }
-        shadowOf(audio).addOutputDevice(budsSound, true)
         volume = 9
         test { next ->
             shadowOf(audio).removeOutputDevice(budsSound, true)
@@ -436,7 +556,7 @@ class AutomationServiceTest {
     }
 
     @Test fun `failed attempts that look like the buds connecting still run out`() {
-        withService(rule = guarded, intent = justConnected()) { service ->
+        withService(rule = RuleSettings(switchOnPause = true), intent = justConnected()) { service ->
             var id = 2
             // Every few seconds, for longer than all the retries take.
             repeat(20) {
@@ -489,14 +609,19 @@ class AutomationServiceTest {
 
     /** What the phone reports when an app starts playing. */
     private fun plays(packageName: String) {
-        val controller = MediaController(app, MediaSession(app, packageName).sessionToken)
-        shadowOf(controller).setPackageName(packageName)
-        shadowOf(controller).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
+        val controller = playingIn(packageName)
         shadowOf(app.getSystemService(MediaSessionManager::class.java)).apply {
             clearControllers()
             addController(controller)
         }
         pass(seconds = 5)
+    }
+
+    private fun playingIn(packageName: String): MediaController {
+        val controller = MediaController(app, MediaSession(app, packageName).sessionToken)
+        shadowOf(controller).setPackageName(packageName)
+        shadowOf(controller).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
+        return controller
     }
 
     private fun withService(

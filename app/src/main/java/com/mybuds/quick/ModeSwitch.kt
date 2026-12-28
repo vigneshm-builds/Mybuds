@@ -55,7 +55,7 @@ class ModeSwitch(private val app: Context, private val hub: BudsHub, private val
         if (!AutomationService.hasPermission(app)) return "Open Mybuds to finish setting up"
         hub.refreshDevices()
         if (!hub.hasDevice) return "Open Mybuds to choose your buds"
-        if (!hub.headphonesInUse) return "Connect your buds first"
+        if (!hub.budsOnPhone) return "Connect your buds first"
         // Connecting again would break an attempt already under way.
         val kept = hub.buds.value.connection is Connection.Trying || startAutomation()
         if (!kept) hub.connect()

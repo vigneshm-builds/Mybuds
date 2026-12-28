@@ -60,7 +60,7 @@ class BudsWidget : AppWidgetProvider() {
         /** Redraws the widget for as long as the app runs, only when something on it changes. */
         fun follow(context: Context, scope: CoroutineScope) = scope.launch {
             val hub = context.hub
-            combine(hub.state, hub.quickMode.state, hub.headphones, BudsStatus::of).distinctUntilChanged().collect { show(context, it) }
+            combine(hub.state, hub.quickMode.state, hub.budsArriving, BudsStatus::of).distinctUntilChanged().collect { show(context, it) }
         }
 
         fun show(context: Context, status: BudsStatus = BudsStatus.of(context.hub)) {

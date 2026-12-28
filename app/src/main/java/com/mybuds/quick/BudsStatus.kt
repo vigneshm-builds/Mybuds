@@ -19,9 +19,9 @@ data class BudsStatus(
     val line: String,
 ) {
     companion object {
-        fun of(hub: BudsHub) = of(hub.state.value, hub.quickMode.state.value, hub.headphonesInUse)
+        fun of(hub: BudsHub) = of(hub.state.value, hub.quickMode.state.value, hub.budsOnPhone)
 
-        fun of(state: ScreenState, switching: Switching, headphonesInUse: Boolean): BudsStatus {
+        fun of(state: ScreenState, switching: Switching, budsOnPhone: Boolean): BudsStatus {
             val connection = state.buds.connection
             val ready = connection is Connection.Ready
             val time = state.timeLeft
@@ -36,7 +36,7 @@ data class BudsStatus(
                     switching.problem != null -> switching.problem
                     ready && time != null -> timeLeftText(time.minutes).replaceFirstChar(Char::uppercase)
                     ready -> "Connected"
-                    headphonesInUse -> "Tap a mode to connect"
+                    budsOnPhone -> "Tap a mode to connect"
                     else -> "Not connected"
                 },
             )
